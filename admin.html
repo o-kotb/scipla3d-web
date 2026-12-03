@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Both the tab title and everything below it are filled in by
+         js/i18n.js, which also sets <html lang>. -->
+    <title data-i18n-title-key="page.admin.title">Scipla Fleet | Admin Dashboard</title>
+    <!-- Icons. favicon.ico carries 16/32/48 for the bare /favicon.ico
+         request browsers make on their own; the PNGs are what a modern
+         browser picks.
+         apple-touch-icon is the home-screen size, flattened onto the
+         page background because iOS composites a transparent icon
+         onto black; Android falls back to it too. Images are not
+         covered by the no-cache rule in scipla3d-app.conf, so bump the
+         ?v= if these are ever replaced.
+         Source: printer.png at the top of the tree, cropped square. -->
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=1">
+    <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png?v=1">
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=1">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<!-- data-page picks the heading. It is the only thing this page and
+     index.html are allowed to differ by in the shell renderShell()
+     builds; see "The page shell" in js/shared.js. -->
+<body data-page="admin">
+    <div class="container">
+        <!-- Header and machine panels are built by renderShell() in
+             js/shared.js, so the admin view and the student view cannot
+             drift apart. This page only says where they go. -->
+        <div id="page-header"></div>
+
+        <!-- Shown instead of the dashboard if the caller is not an admin. -->
+        <div id="not-admin" class="card" style="display: none; border-left: 4px solid var(--danger);">
+            <h3 style="margin-top: 0;" data-i18n="admin.notAdminHeading">Administrator access required</h3>
+            <!-- The identity is written into #not-admin-identity, which is
+                 part of this string; admin.js re-fills it after a language
+                 change because the paragraph is rebuilt. -->
+            <p data-i18n-html="admin.notAdminBody">
+                You are signed in as <strong id="not-admin-identity"></strong>, which is
+                not an administrator account. Ask the operations manager to add you to
+                <code>auth.admins</code> in the server configuration.
+            </p>
+            <button type="button" id="not-admin-back" data-i18n="admin.notAdminBack">Back to the user view</button>
+        </div>
+
+        <div id="admin-body">
+
+        <div class="tab-row">
+            <button type="button" id="tab-btn-queue" style="background: var(--accent);" data-tab="queue" data-i18n="admin.tabQueue">Home</button>
+            <!-- The two tabs that hold a queue carry its depth, because
+                 that is the whole reason to open one of them and neither
+                 has a card on the home tab announcing it any more. The
+                 label is its own <span>: i18n.js sets textContent on a
+                 [data-i18n] node, which would throw the badge away on
+                 every language pass. renderTabBadges() in js/admin.js
+                 fills them. -->
+            <button type="button" id="tab-btn-log" style="background: #64748b;" data-tab="log">
+                <span data-i18n="admin.tabReservations">Reservations</span>
+                <span class="tab-badge" id="tab-badge-log" hidden></span>
+            </button>
+            <button type="button" id="tab-btn-faults" style="background: #64748b;" data-tab="faults">
+                <span data-i18n="admin.tabFaults">Fault reports</span>
+                <span class="tab-badge" id="tab-badge-faults" hidden></span>
+            </button>
+            <button type="button" id="tab-btn-settings" style="background: #64748b;" data-tab="settings" data-i18n="admin.tabSettings">Settings</button>
+        </div>
+
+        <!-- The whole fleet, seven days across (js/week.js). Full width
+             and above the dispatch view, and hidden by switchTab() on
+             the other tabs. It is also the fleet itself: the machine
+             column carries each printer's state and progress, and
+             clicking a machine there is what selects it for the
+             maintenance card below. The open-fault-report count is no
+             longer a badge in that column — it is on the Fault reports
+             tab button, which is where it is acted on. -->
+        <div class="card" id="week-panel"></div>
+
+        <div id="view-active-dispatch" class="dashboard-grid">
+
+            <!-- The machine first, the paperwork about it second — in
+                 the markup, which is also what decides both the reading
+                 order for a screen reader and the order the keyboard
+                 tabs through. The columns are drawn in that order too
+                 (machine on the left) and stack in that order on a
+                 phone, so there is one order here and no CSS reordering
+                 anywhere.
+
+                 Telemetry, camera and the printer controls, filled by
+                 renderShell(). -->
+            <div id="machine-panels"></div>
+
+            <!-- The records column. The one card here that answers the
+                 click in the week strip is first: the maintenance card
+                 is the only thing in this column that follows
+                 `printerSelected`, and it used to sit third, under two
+                 cards that ignored the selection — so selecting a
+                 machine changed something halfway down a column that
+                 otherwise did not move. Everything below it is the
+                 fleet, whatever is selected.
+
+                 The approval queue and the open-fault-report card that
+                 stood above it are **deleted**. Both were queues drawn
+                 on the home tab as well as being tabs of their own, and
+                 a queue read in two places is answered in two places:
+                 approve/deny sat in a three-column table here with the
+                 same decision on the record card in the Reservations
+                 tab, and an open report carried its resolve box here and
+                 again in the Fault reports tab. Each is now in one
+                 place, with its depth on the tab button that leads
+                 there — see renderTabBadges in js/admin.js. -->
+            <div class="records-column">
+
+                <!-- The selected machine, in or out of service (1.4).
+                     js/admin.js. -->
+                <div class="card" id="maintenance-panel"></div>
+
+                <!-- The same panel the student page carries, built by
+                     js/reserve.js: your own bookings and the buttons that
+                     open the booking and fault dialogs. -->
+                <div class="card" id="reservations-panel"></div>
+
+                <!-- Your own fault reports, in their own card for the
+                     same reason they are on the student page: a booking
+                     and a broken machine are two different things.
+                     Always drawn — empty it points at the Fault reports
+                     tab. -->
+                <div class="card" id="reports-panel"></div>
+
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- VIEW 2: MASTER DATABASE LOG (Full Width)   -->
+        <!-- ========================================== -->
+        <div id="view-master-log" style="display: none;">
+            <div class="card">
+                <!-- The ledger's heading carries the one button that
+                     writes to it: booking a grid of machines by days for
+                     a class or a maintenance morning. Here rather than in
+                     the reservations panel on the home tab because it is
+                     an administrator's tool and this is the tab that
+                     shows what it did. js/admin-bulk.js. -->
+                <div class="panel-header-row">
+                    <h3 style="margin-top: 0;" data-i18n="admin.reservationsHeading">Every reservation</h3>
+                    <button type="button" id="bulk-open" class="approve" data-i18n="bulk.open">Bulk booking</button>
+                </div>
+                <p class="settings-blurb" data-i18n="admin.reservationsBlurb">Every booking the
+                    system holds, with everything recorded about it and everything that can be
+                    done to it.</p>
+
+                <!-- Filters -->
+                <div class="filter-bar">
+                    <div class="filter-row">
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="admin.filterUser">Search user</label>
+                            <input type="text" id="filter-user"
+                                   data-i18n-placeholder="admin.filterUserPlaceholder"
+                                   placeholder="Name, e-mail, ID or purpose…" class="filter-input">
+                        </div>
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="admin.filterPrinter">Printer</label>
+                            <!-- Options are filled in from /api/printers by
+                                 admin.js, so this list follows config.toml. -->
+                            <select id="filter-printer" class="filter-input">
+                                <option value="ALL" data-i18n="admin.allUnits">All Units</option>
+                            </select>
+                        </div>
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="admin.filterStatus">Status</label>
+                            <select id="filter-status" class="filter-input">
+                                <option value="ALL" data-i18n="admin.allStates">All States</option>
+                                <option value="pending" data-i18n="status.pending">Pending</option>
+                                <option value="approved" data-i18n="status.approved">Approved</option>
+                                <option value="denied" data-i18n="status.denied">Denied</option>
+                                <option value="voided" data-i18n="status.voided">Voided</option>
+                                <option value="cancelled" data-i18n="status.cancelled">Cancelled</option>
+                                <option value="released" data-i18n="status.released">Released (unused)</option>
+                                <option value="completed" data-i18n="status.completed">Completed</option>
+                                <option value="out_of_time" data-i18n="status.outOfTime">Out of time</option>
+                            </select>
+                        </div>
+                        <!-- How much of the ledger to fetch at once. The
+                             filters above are applied by PostgreSQL, not
+                             by the browser, so a search here covers every
+                             booking the system holds and not merely the
+                             page on screen. -->
+                        <div class="filter-field filter-field--narrow">
+                            <label class="filter-label" data-i18n="admin.pageSize" for="record-page-size">Per page</label>
+                            <select id="record-page-size" class="filter-input">
+                                <option value="25" selected>25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- One card per booking, built by js/admin.js. A table
+                     could carry the slot and the status and nothing else;
+                     what an operator needs in front of them is the job,
+                     the plate, who is on it, whether anybody turned up,
+                     how it went and what went wrong — with the buttons
+                     for each of those next to the thing they act on. -->
+                <p id="record-count" class="settings-blurb"></p>
+                <div id="reservation-records" class="record-list"></div>
+                <!-- Previous / next, drawn by js/admin.js from the
+                     server's own count. Empty while one page holds
+                     everything that matches. -->
+                <div id="record-pager" class="record-pager"></div>
+            </div>
+        </div>
+
+
+        <!-- ========================================== -->
+        <!-- VIEW 3: FAULT REPORTS (Full Width)         -->
+        <!-- ========================================== -->
+        <!-- Every report ever filed (KUAS_3D_Printer_Requirements
+             1.4) — the queue and the history in one place, now that the
+             home tab no longer carries a card of open reports. Open
+             ones are on top, newest first; closed ones follow, most
+             recently closed first, so the tab opens on the work still
+             to be done and the button above carries how much of it
+             there is. Paged and filtered by PostgreSQL through
+             /api/admin/incidents, exactly as the reservation ledger is.
+             js/admin.js builds it. -->
+        <div id="view-fault-log" style="display: none;">
+            <div class="card">
+                <h3 style="margin-top: 0;" data-i18n="admin.faultsHeading">Every fault report</h3>
+                <p class="settings-blurb" data-i18n="admin.faultsBlurb">Everything anybody has
+                    reported about a machine, open or dealt with, with the reply next to the
+                    report it answers.</p>
+
+                <div class="filter-bar">
+                    <div class="filter-row">
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="admin.filterUser" for="fault-filter-q">Search user</label>
+                            <input type="text" id="fault-filter-q"
+                                   data-i18n-placeholder="admin.faultSearchPlaceholder"
+                                   placeholder="Reporter, description or reply…" class="filter-input">
+                        </div>
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="admin.filterPrinter" for="fault-filter-printer">Printer</label>
+                            <!-- Filled in from /api/printers by admin.js,
+                                 so this list follows config.toml. -->
+                            <select id="fault-filter-printer" class="filter-input">
+                                <option value="ALL" data-i18n="admin.allUnits">All Units</option>
+                            </select>
+                        </div>
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="admin.filterStatus" for="fault-filter-status">Status</label>
+                            <select id="fault-filter-status" class="filter-input">
+                                <option value="ALL" data-i18n="admin.allStates">All States</option>
+                                <option value="open" data-i18n="incident.openBadge">Open</option>
+                                <option value="closed" data-i18n="incident.closedBadge">Closed</option>
+                            </select>
+                        </div>
+                        <div class="filter-field filter-field--narrow">
+                            <label class="filter-label" data-i18n="admin.pageSize" for="fault-page-size">Per page</label>
+                            <select id="fault-page-size" class="filter-input">
+                                <option value="25" selected>25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <p id="fault-count" class="settings-blurb"></p>
+                <div id="fault-records" class="record-list"></div>
+                <div id="fault-pager" class="record-pager"></div>
+            </div>
+        </div>
+
+
+        <!-- ========================================== -->
+        <!-- VIEW 4: SETTINGS                           -->
+        <!-- ========================================== -->
+        <!-- Ordered by consequence, most first: who may administer the
+             system decides who may do everything else on this page. -->
+        <div id="view-settings" style="display: none;">
+
+            <!-- Built by js/admin-settings.js. Administrators are listed
+                 by e-mail address and confirmed by the object id behind
+                 it; see back/src/routes/admin.rs. -->
+            <div class="card" id="admins-panel"></div>
+
+            <!-- Automatic approval, and whether a booker may set their
+                 own slot length. Also js/admin-settings.js. -->
+            <div class="card" id="booking-rules-panel"></div>
+
+            <!-- The condition the upload exception was granted on:
+                 導入方針 7.1 forbids moving design data through this
+                 system, and this switch is what makes that reversible in
+                 one click. See back/src/routes/files.rs. -->
+            <div class="card">
+                <h3 style="margin-top: 0;" data-i18n="filesAdmin.heading">Sending files to the printers</h3>
+                <p style="margin: 0 0 0.75rem; font-size: 0.85rem; color: #64748b; max-width: 62ch;"
+                   data-i18n-html="filesAdmin.body">
+                    With this on, a student holding a live reservation can upload a sliced
+                    <code>.3mf</code> and start it on their printer. Files are kept on the
+                    server against the uploader&rsquo;s name and deleted after the retention
+                    period in <code>config.toml</code>. With it off, every upload and print
+                    endpoint refuses, and the section disappears from the printer controls.
+                </p>
+                <label class="print-check" style="font-size: 0.95rem;">
+                    <input type="checkbox" id="files-enabled">
+                    <span data-i18n="filesAdmin.checkbox">Allow uploading and printing files</span>
+                </label>
+                <p id="files-status" class="editor-status editor-status--info" data-i18n="common.loading">Loading...</p>
+            </div>
+
+            <!-- Whether the system sends e-mail at all. Built by
+                 js/admin-settings.js, because it shows the outbox depth
+                 alongside the switch. See back/src/notify.rs. -->
+            <div class="card" id="notifications-panel"></div>
+
+
+            <!-- Every file on the server, whoever uploaded it, with the
+                 owner named — 導入方針 7.1 makes stored design data
+                 attributable, and this is where an operator acts on
+                 that. js/admin-settings.js builds it. -->
+            <div class="card" id="all-files-panel"></div>
+
+            <div class="card">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
+                    <div>
+                        <h3 style="margin-top: 0;" data-i18n="editor.heading">Printers</h3>
+                        <p style="margin: 0; font-size: 0.85rem; color: #64748b; max-width: 62ch;"
+                           data-i18n-html="editor.body">
+                            Add, remove and edit the printers. Saving rewrites the
+                            <code>[[printers]]</code> section of <code>config.toml</code>,
+                            points the smart plugs at the machines they power, and reconnects
+                            anything whose address or credentials changed &mdash; no restart,
+                            and no editing the file by hand.
+                        </p>
+                    </div>
+                    <div class="editor-actions">
+                        <button type="button" id="editor-add" data-i18n="editor.add">Add printer</button>
+                        <button type="button" id="editor-revert" class="control-btn--secondary"
+                                data-i18n="editor.revert" disabled>Revert</button>
+                        <button type="button" id="editor-save" class="approve"
+                                data-i18n="editor.save" disabled>Save</button>
+                    </div>
+                </div>
+
+                <p id="editor-status" class="editor-status editor-status--info" data-i18n="common.loading">Loading...</p>
+
+                <div class="editor-layout">
+                    <div>
+                        <h4 class="editor-heading" data-i18n="editor.detailsHeading">Details</h4>
+                        <div style="overflow-x: auto;">
+                            <table class="editor-table">
+                                <thead>
+                                    <tr>
+                                        <th data-i18n="editor.colId">ID</th>
+                                        <th data-i18n="editor.colLabel">Label</th>
+                                        <th data-i18n="editor.colModel">Model</th>
+                                        <th data-i18n="editor.colIp">IP address</th>
+                                        <th data-i18n="editor.colSerial">Serial</th>
+                                        <th data-i18n="editor.colAccessCode">Access code</th>
+                                        <!-- Which smart plug switches this
+                                             machine's mains. Stored the other
+                                             way round (a plug names its
+                                             printer) and shown here because
+                                             this is the direction an operator
+                                             thinks in. -->
+                                        <th data-i18n="editor.colPlug">Plug</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="editor-rows"></tbody>
+                            </table>
+                        </div>
+                        <p class="control-hint" style="text-align: left;" data-i18n-html="editor.codeHint">
+                            Serial and access code come from the printer&rsquo;s screen:
+                            Settings &rarr; Network &rarr; LAN Only Mode. An access code is
+                            never shown once saved &mdash; leave the box empty to keep it,
+                            or type a new one to replace it.
+                        </p>
+                        <p class="control-hint" style="text-align: left;" data-i18n-html="editor.plugHint">
+                            The plug column says which smart plug switches that machine&rsquo;s
+                            mains &mdash; it is where the power toggle is drawn and what the
+                            power-off interlock reads. A plug powers one machine: to swap two,
+                            change both rows and save once. Plugs themselves are added in
+                            <code>config.toml</code>.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        </div><!-- /#admin-body -->
+
+    </div>
+
+    <script src="js/i18n.js"></script>
+    <script src="js/shared.js"></script>
+    <script src="js/files.js"></script>
+    <script src="js/reserve.js"></script>
+    <script src="js/week.js"></script>
+    <script src="js/admin-printers.js"></script>
+    <script src="js/admin-settings.js"></script>
+    <!-- Before admin.js so its click handler is bound by the time the
+         page settles; it reads reserve.js's helpers, which are above. -->
+    <script src="js/admin-bulk.js"></script>
+    <script src="js/admin.js"></script>
+</body>
+</html>

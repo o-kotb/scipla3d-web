@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Both the tab title and everything below it are filled in by
+         js/i18n.js, which also sets <html lang>. -->
+    <title data-i18n-title-key="page.user.title">Scipla Fleet | Request Printer</title>
+    <!-- Icons. favicon.ico carries 16/32/48 for the bare /favicon.ico
+         request browsers make on their own; the PNGs are what a modern
+         browser picks.
+         apple-touch-icon is the home-screen size, flattened onto the
+         page background because iOS composites a transparent icon
+         onto black; Android falls back to it too. Images are not
+         covered by the no-cache rule in scipla3d-app.conf, so bump the
+         ?v= if these are ever replaced.
+         Source: printer.png at the top of the tree, cropped square. -->
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=1">
+    <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png?v=1">
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=1">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<!-- data-page picks the heading. It is the only thing this page and
+     admin.html are allowed to differ by in the shell renderShell()
+     builds; see "The page shell" in js/shared.js. -->
+<body data-page="user">
+    <div class="container">
+        <!-- Header and machine panels are built by renderShell() in
+             js/shared.js, so the student view and the admin view cannot
+             drift apart. Each page only says where they go. -->
+        <div id="page-header"></div>
+
+        <!-- Three tabs, and the same shape the admin page has: what is
+             happening now, then the two histories. There is no Settings
+             tab here — everything on that one rewrites config.toml.
+             switchUserTab() in js/user.js does the swapping. -->
+        <div class="tab-row">
+            <button type="button" id="user-tab-btn-home" style="background: var(--accent);" data-usertab="home" data-i18n="mine.tabHome">Home</button>
+            <button type="button" id="user-tab-btn-reservations" style="background: #64748b;" data-usertab="reservations" data-i18n="mine.tabReservations">My reservations</button>
+            <button type="button" id="user-tab-btn-faults" style="background: #64748b;" data-usertab="faults" data-i18n="mine.tabFaults">My fault reports</button>
+        </div>
+
+        <!-- The whole fleet, seven days across, built by js/week.js.
+             Full width and above the dashboard because it answers a
+             question the per-printer schedule below cannot: which
+             machine is free on Thursday afternoon. It is also the fleet
+             itself — the machine column carries each printer's state,
+             progress and open fault reports, and clicking a machine
+             there is what selects it for the panels below. Hidden on the
+             two history tabs, as on the admin page: nobody reading what
+             they booked last term wants a calendar of next week over
+             it. -->
+        <div class="card" id="week-panel"></div>
+
+        <div id="view-home" class="dashboard-grid">
+            <!-- The machine first, the paperwork about it second — in
+                 the markup, which is also what decides both the reading
+                 order for a screen reader and the order the keyboard
+                 tabs through. The columns are drawn in that order too
+                 (machine on the left) and stack in that order on a
+                 phone, so there is one order here and no CSS reordering
+                 anywhere. Somebody on this page is usually standing in
+                 front of a printer.
+
+                 Telemetry, camera and the printer controls. The point of
+                 the system (導入方針 1): a student with an active
+                 reservation can operate their printer from off campus.
+                 The server checks the reservation; these controls are
+                 only a convenience. Filled by renderShell(). -->
+            <div id="machine-panels"></div>
+
+            <!-- Everything to do with who has which machine and when.
+                 Booking itself is a dialog (js/reserve.js), not a form
+                 parked on the page. -->
+            <div class="records-column">
+                <!-- Your own bookings and the two buttons that start
+                     something — booking a machine and reporting a fault.
+                     Built by js/reserve.js. -->
+                <div class="card" id="reservations-panel"></div>
+
+                <!-- What you told the workshop about, and what they did
+                     about it. Its own card rather than a second section
+                     inside the one above: a booking and a broken machine
+                     are two different things to have come to the page
+                     for. Always drawn — empty it points at the tab that
+                     holds every report you have ever filed. -->
+                <div class="card" id="reports-panel"></div>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 2: EVERY BOOKING OF YOURS              -->
+        <!-- ========================================== -->
+        <!-- The panel on the home tab is the live one: what you hold now
+             and what finished in the last day. This is the history, and
+             it is the same split the admin page makes between its home
+             tab and its Reservations tab — paged, filtered and counted
+             by PostgreSQL through /api/reservations/mine, which narrows
+             that ledger to whoever is asking. js/user.js builds it. -->
+        <div id="view-my-reservations" style="display: none;">
+
+            <!-- Bookings somebody else made and shared with you, while
+                 they are live. Its own card above the ledger because it
+                 is the one thing here that is somebody else's machine
+                 time and is about to run out: in the ledger below it
+                 would be one row among a term's worth of your own.
+                 Absent, not empty, when nobody has shared anything. -->
+            <div class="card" id="shared-with-me" style="display: none;"></div>
+
+            <div class="card">
+                <h3 style="margin-top: 0;" data-i18n="mine.reservationsHeading">Your reservations</h3>
+                <p class="settings-blurb" data-i18n="mine.reservationsBlurb">Every booking you
+                    have made or been added to, newest first, with everything recorded about
+                    it.</p>
+
+                <div class="filter-bar">
+                    <div class="filter-row">
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="mine.search" for="mine-filter-q">Search</label>
+                            <input type="text" id="mine-filter-q"
+                                   data-i18n-placeholder="mine.searchPlaceholder"
+                                   placeholder="Purpose or file name…" class="filter-input">
+                        </div>
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="admin.filterPrinter" for="mine-filter-printer">Printer</label>
+                            <!-- Filled in from /api/printers by js/user.js,
+                                 so this list follows config.toml. -->
+                            <select id="mine-filter-printer" class="filter-input">
+                                <option value="ALL" data-i18n="admin.allUnits">All Units</option>
+                            </select>
+                        </div>
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="admin.filterStatus" for="mine-filter-status">Status</label>
+                            <select id="mine-filter-status" class="filter-input">
+                                <option value="ALL" data-i18n="admin.allStates">All States</option>
+                                <option value="pending" data-i18n="status.pending">Pending</option>
+                                <option value="approved" data-i18n="status.approved">Approved</option>
+                                <option value="completed" data-i18n="status.completed">Completed</option>
+                                <option value="denied" data-i18n="status.denied">Denied</option>
+                                <option value="voided" data-i18n="status.voided">Voided</option>
+                                <option value="cancelled" data-i18n="status.cancelled">Cancelled</option>
+                                <option value="released" data-i18n="status.released">Released (unused)</option>
+                                <option value="out_of_time" data-i18n="status.outOfTime">Out of time</option>
+                            </select>
+                        </div>
+                        <div class="filter-field filter-field--narrow">
+                            <label class="filter-label" data-i18n="admin.pageSize" for="mine-page-size">Per page</label>
+                            <select id="mine-page-size" class="filter-input">
+                                <option value="25" selected>25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <p id="mine-count" class="settings-blurb"></p>
+                <div id="mine-records" class="booking-list"></div>
+                <div id="mine-pager" class="record-pager"></div>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 3: EVERY FAULT REPORT OF YOURS         -->
+        <!-- ========================================== -->
+        <!-- "Your fault reports" under the bookings panel shows the open
+             ones and the ones closed in the last day, because that is
+             what needs answering. This is all of them, however old:
+             /api/incidents/mine, paged and filtered exactly as the
+             ledger above is. js/user.js builds it. -->
+        <div id="view-my-faults" style="display: none;">
+            <div class="card">
+                <h3 style="margin-top: 0;" data-i18n="mine.faultsHeading">Your fault reports</h3>
+                <p class="settings-blurb" data-i18n="mine.faultsBlurb">Everything you have
+                    reported about a machine, waiting or dealt with, with the reply next to the
+                    report it answers.</p>
+
+                <div class="filter-bar">
+                    <div class="filter-row">
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="mine.search" for="mine-fault-q">Search</label>
+                            <input type="text" id="mine-fault-q"
+                                   data-i18n-placeholder="mine.faultSearchPlaceholder"
+                                   placeholder="Description, reply or printer…" class="filter-input">
+                        </div>
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="admin.filterPrinter" for="mine-fault-printer">Printer</label>
+                            <select id="mine-fault-printer" class="filter-input">
+                                <option value="ALL" data-i18n="admin.allUnits">All Units</option>
+                            </select>
+                        </div>
+                        <div class="filter-field">
+                            <label class="filter-label" data-i18n="admin.filterStatus" for="mine-fault-status">Status</label>
+                            <select id="mine-fault-status" class="filter-input">
+                                <option value="ALL" data-i18n="admin.allStates">All States</option>
+                                <option value="open" data-i18n="incident.openBadge">Open</option>
+                                <option value="closed" data-i18n="incident.closedBadge">Closed</option>
+                            </select>
+                        </div>
+                        <div class="filter-field filter-field--narrow">
+                            <label class="filter-label" data-i18n="admin.pageSize" for="mine-fault-page-size">Per page</label>
+                            <select id="mine-fault-page-size" class="filter-input">
+                                <option value="25" selected>25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <p id="mine-fault-count" class="settings-blurb"></p>
+                <div id="mine-fault-records" class="booking-list"></div>
+                <div id="mine-fault-pager" class="record-pager"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/i18n.js"></script>
+    <script src="js/shared.js"></script>
+    <script src="js/files.js"></script>
+    <script src="js/reserve.js"></script>
+    <script src="js/week.js"></script>
+    <script src="js/user.js"></script>
+</body>
+</html>
